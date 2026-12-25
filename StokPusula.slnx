@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="StokPusula.Cekirdek/StokPusula.Cekirdek.csproj" />
+  <Project Path="StokPusula.Testler/StokPusula.Testler.csproj" />
+  <Project Path="StokPusula/StokPusula.csproj" />
+</Solution>
