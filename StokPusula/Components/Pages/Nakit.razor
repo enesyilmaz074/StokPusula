@@ -1,0 +1,48 @@
+@page "/nakit"
+@attribute [Authorize(Policy = Yetki.Patron)]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+<PageTitle>Ölü ve fazla stok | StokPusula</PageTitle>
+@if (analiz is { Yeterli: false }) { <h1>Ölü ve fazla stok</h1><p class="soluk">Bu hesap için en az @StokServisi.EnAzAy tam aylık satış gerekiyor.</p> }
+else if (analiz is not null)
+{
+    <h1>Ölü ve fazla stokta @Bicim.Tl(analiz.OluStokTutari + analiz.FazlaStokTutari) nakit bağlı</h1>
+    @if (analiz.AlisFiyatiEksik > 0) { <p class="soluk">@analiz.AlisFiyatiEksik ürünün alış fiyatı yok, tutarı satış fiyatıyla hesaplandı. <a href="urunler">Alış fiyatı ekle</a></p> }
+
+    <section class="blok">
+        <h2>Ölü stok: @Bicim.Tl(analiz.OluStokTutari)</h2>
+        <p class="soluk">Son @TalepAnalizi.OluGun gündür hiç satmayan ve elde kalan ürünler. Bunlara sipariş önerilmez.</p>
+        @if (Olu.Count == 0) { <p>Ölü stok yok.</p> }
+        else
+        {
+            <div class="kaydir"><table>
+                <thead><tr><th>Ürün</th><th class="s">Eldeki</th><th class="s">Son satış</th><th class="s">Bağlı nakit</th></tr></thead>
+                <tbody>@foreach (var x in Olu.Take(EnFazla)) { <tr @key="x.Urun.Id"><td><b>@x.Urun.Ad</b><small>@x.Urun.Kod</small></td><td class="s">@x.Urun.MevcutStok.ToString("N0")</td><td class="s">@(x.SonSatis?.ToString("dd.MM.yyyy") ?? "kayıt yok")</td><td class="s"><b>@Bicim.Tl(x.StokDegeri)</b></td></tr> }</tbody>
+            </table></div>
+        }
+    </section>
+    <section class="blok">
+        <h2>Fazla stok: @Bicim.Tl(analiz.FazlaStokTutari)</h2>
+        <p class="soluk">Eldeki malı 6 aydan uzun yetecek ürünler. Tutar yalnızca 6 aylık satışı aşan kısımdır.</p>
+        @if (Fazla.Count == 0) { <p>Fazla stok yok.</p> }
+        else
+        {
+            <div class="kaydir"><table>
+                <thead><tr><th>Ürün</th><th class="s">Eldeki</th><th class="s">Kaç gün yeter</th><th class="s">Fazla adet</th><th class="s">Bağlı nakit</th></tr></thead>
+                <tbody>@foreach (var x in Fazla.Take(EnFazla)) { <tr @key="x.Urun.Id"><td><b>@x.Urun.Ad</b><small>@x.Urun.Kod</small> <TrendRozeti Deger="x.Trend" Durum="x" /></td><td class="s">@x.Urun.MevcutStok.ToString("N0")</td><td class="s">@Bicim.Gun(x.YetmeGunu)</td><td class="s">@x.FazlaAdet.ToString("N0")</td><td class="s"><b>@Bicim.Tl(x.FazlaDeger)</b></td></tr> }</tbody>
+            </table></div>
+        }
+    </section>
+    @if (Math.Max(Olu.Count, Fazla.Count) > EnFazla) { <p class="soluk">Her listede en çok nakit bağlayan ilk @EnFazla ürün gösteriliyor.</p> }
+}
+@code {
+    private const int EnFazla = 200;
+    private AnalizSonucu? analiz;
+    private List<UrunDurumu> Olu = [], Fazla = [];
+    protected override async Task Yenile()
+    {
+        analiz = await Stok.AnalizEt(Kisi);
+        Olu = analiz.Urunler.Where(u => u.OluStok).OrderByDescending(u => u.StokDegeri).ToList();
+        Fazla = analiz.Urunler.Where(u => u.FazlaAdet > 0).OrderByDescending(u => u.FazlaDeger).ToList();
+    }
+}

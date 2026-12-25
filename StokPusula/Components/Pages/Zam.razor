@@ -1,0 +1,53 @@
+@page "/zam"
+@attribute [Authorize(Policy = Yetki.Patron)]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+<PageTitle>Zam öncesi alım | StokPusula</PageTitle>
+<h1>Zam gelmeden ne kadar stok yapayım?</h1>
+<p class="soluk">Erken almak zam kadar kazandırır, ama parayı rafa bağlar. Program kazancın bittiği güne kadar yetecek miktarı bulur.</p>
+@if (analiz is { Yeterli: false }) { <p>Bu hesap için en az @StokServisi.EnAzAy tam aylık satış gerekiyor.</p> }
+else if (analiz is not null)
+{
+    <form class="kutu" @onsubmit="Hesapla"><div class="alanlar">
+        <label>Hangi tedarikçi zam yapacak?<select @bind="tedarikci"><option value="*">Hepsi</option>@foreach (var t in Tedarikciler) { <option value="@t">@(t == "" ? "Tedarikçisi yazılmamış" : t)</option> }</select></label>
+        <label>Zam oranı (%)<input type="number" min="0.1" max="500" step="0.1" @bind="zam" /></label>
+        <label>Paranın yıllık maliyeti (%)<input type="number" min="0" max="500" step="0.1" @bind="faiz" /></label>
+        <label>En fazla kaç günlük alınsın?<input type="number" min="1" max="365" @bind="enFazla" /></label></div>
+        <p class="soluk">Paranın yıllık maliyeti: kredi kullanıyorsan kredi faizin, kendi paransa mevduatta kazanacağın oran. %40 yalnızca başlangıç değeri, kendi oranını yaz.</p>
+        @if (hata is not null) { <p class="hata" role="alert">@hata</p> }
+        <p class="dugmeler"><button class="dugme">Hesapla</button></p></form>
+    @if (sonuc is not null)
+    {
+        @if (sonuc.Count == 0) { <p>Bu koşullarda fazladan mal almak kârlı değil ya da elindeki stok zaten yetiyor.</p> }
+        else
+        {
+            <h2>@Bicim.Tl(sonuc.Sum(x => x.Oneri.Tutar)) harca, tahmini @Bicim.Tl(sonuc.Sum(x => x.Oneri.NetKazanc)) kazan</h2>
+            <p class="soluk">@(basaBas > enFazla ? $"Zam {basaBas:N0} güne kadar kendini karşılar, sen {enFazla} günle sınırladın." : $"Bu zam ve para maliyetiyle {basaBas} günden uzun yetecek mal almak zarar ettirir.")</p>
+            <div class="kaydir"><table><thead><tr><th>Ürün</th><th class="s">Eldeki + yolda</th><th class="s">Şimdi al</th><th class="s gizle">Kaç güne kadar</th><th class="s">Tutar</th><th class="s">Net kazanç</th></tr></thead><tbody>
+            @foreach (var (d, o) in sonuc.Take(200)) { <tr @key="d.Urun.Id"><td><b>@d.Urun.Ad</b><small>@d.Urun.Kod</small> <TrendRozeti Deger="d.Trend" Durum="d" /></td><td class="s">@((d.Urun.MevcutStok + d.Urun.YoldakiStok).ToString("N0"))</td><td class="s"><span class="oneri">@o.Adet.ToString("N0")</span></td><td class="s gizle">@o.KacGunluk gün</td><td class="s">@Bicim.Tl(o.Tutar)</td><td class="s"><b>@Bicim.Tl(o.NetKazanc)</b></td></tr> }
+            </tbody></table></div>
+            <p class="soluk">Bu miktar, panelde önerilen normal siparişi de içerir, ikisini ayrı ayrı verme. Satışların geçen yılki gibi süreceği varsayılır. Bozulan veya modası geçen üründe gün sınırını kısa tut.</p>
+        }
+    }
+    @if (analiz.AlisFiyatiEksik > 0) { <p class="soluk">Alış fiyatı olmayan @analiz.AlisFiyatiEksik ürün hesaba katılmadı.</p> }
+}
+@code {
+    private AnalizSonucu? analiz;
+    private List<(UrunDurumu Durum, ZamOnerisi Oneri)>? sonuc;
+    private string tedarikci = "*";
+    private double zam = 10, faiz = 40;
+    private int enFazla = 90, basaBas;
+    private string? hata;
+    private IEnumerable<string> Tedarikciler => analiz!.Urunler.Select(u => u.Urun.Tedarikci).Distinct().OrderBy(t => t == "").ThenBy(t => t);
+    protected override async Task Yenile() => analiz = await Stok.AnalizEt(Kisi);
+    private void Hesapla()
+    {
+        sonuc = null;
+        hata = zam is <= 0 or > 500 ? "Zam oranı 0 ile 500 arasında olmalı." : faiz is < 0 or > 500 ? "Para maliyeti 0 ile 500 arasında olmalı." : enFazla is < 1 or > 365 ? "Gün 1 ile 365 arasında olmalı." : null;
+        if (hata is not null) return;
+        basaBas = ZamHesabi.BasaBasGun(zam / 100, faiz / 100);
+        sonuc = analiz!.Hesaplanan.Where(u => !u.SatisDurmus && u.Urun.AlisFiyati is not null && (tedarikci == "*" || u.Urun.Tedarikci == tedarikci))
+            .Select(u => (u, ZamHesabi.Hesapla(u.Sonuc!.Tahmin, u.Bugun, u.Urun.MevcutStok + u.Urun.YoldakiStok, u.Maliyet, zam / 100, faiz / 100, enFazla, u.Urun.KoliAdedi, u.Urun.MinSiparis)))
+            .Where(x => x.Item2.Adet > 0 && x.Item2.NetKazanc > 0).OrderByDescending(x => x.Item2.NetKazanc).ToList();
+    }
+}

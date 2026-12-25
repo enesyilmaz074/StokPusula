@@ -1,0 +1,97 @@
+@page "/ayarlar"
+@attribute [Authorize(Policy = Yetki.Patron)]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+<PageTitle>Ayarlar | StokPusula</PageTitle>
+<h1>Hesaplama ayarları</h1>
+@if (Hazir)
+{
+    <form class="kutu" @onsubmit="Kaydet">
+        <h2>Hizmet düzeyi</h2>
+        <p class="soluk">Tedarik süresi boyunca stoğun yetmesini istediğin olasılık. Yükseldikçe daha çok emniyet stoğu tutarsın.</p>
+        <div class="alanlar">
+            <label>A ürünleri<select @bind="a" @bind:after="Dene">@Secenekler</select></label>
+            <label>B ürünleri<select @bind="b" @bind:after="Dene">@Secenekler</select></label>
+            <label>C ürünleri<select @bind="c" @bind:after="Dene">@Secenekler</select></label>
+        </div>
+        <h2>Sipariş büyüklüğü</h2>
+        <div class="alanlar"><label>Bir sipariş kaç günlük satışı karşılasın?<input type="number" min="1" max="365" @bind="gun" @bind:event="oninput" @bind:after="Dene" /></label></div>
+        @if (simdi is { Yeterli: true } && deneme is not null)
+        {
+            <h2>Bu ayarlar kaç liraya mal olur?</h2>
+            <div class="kaydir"><table>
+                <thead><tr><th></th><th class="s">Kayıtlı ayar</th><th class="s">Seçtiğin ayar</th><th class="s">Fark</th></tr></thead>
+                <tbody>
+                    @foreach (var (ad, acik, x, y) in new[] {
+                        ("Emniyet stoğu", "beklenmedik satışa karşı yedek", simdi.EmniyetDegeri, deneme.EmniyetDegeri),
+                        ("Sipariş stoğu", "gelen malın ortalama rafta duran yarısı", simdi.DonguDegeri, deneme.DonguDegeri),
+                        ("Rafta bağlı toplam", "ortalama", simdi.EmniyetDegeri + simdi.DonguDegeri, deneme.EmniyetDegeri + deneme.DonguDegeri) })
+                    {
+                        <tr><td><b>@ad</b><small>@acik</small></td><td class="s">@Bicim.Tl(x)</td><td class="s">@Bicim.Tl(y)</td><td class="s"><b>@Fark(y - x)</b></td></tr>
+                    }
+                </tbody></table></div>
+            <p class="soluk">Kaydetmeden değiştirip deneyebilirsin. Hizmet düzeyi emniyet stoğunu, gün sayısı sipariş stoğunu etkiler. Koli yuvarlaması hesaba katılmadı.</p>
+        }
+        @if (hata is not null) { <p class="hata" role="alert">@hata</p> }
+        @if (tamam) { <p class="tamam" role="status">Ayarlar kaydedildi.</p> }
+        <p class="dugmeler"><button class="dugme">Kaydet</button></p>
+    </form>
+}
+@if (Hazir)
+{
+    <form class="kutu" @onsubmit="SifreDegistir">
+        <h2>Şifreni değiştir</h2>
+        <div class="alanlar">
+            <label>Şimdiki şifre<input type="password" autocomplete="current-password" @bind="eski" /></label>
+            <label>Yeni şifre<input type="password" autocomplete="new-password" @bind="yeni" /></label>
+        </div>
+        @if (sifreMesaj is not null) { <p class="@(sifreTamam ? "tamam" : "hata")" role="status">@sifreMesaj</p> }
+        <p class="dugmeler"><button class="dugme ikincil">Şifreyi değiştir</button></p>
+    </form>
+}
+@code {
+    [Inject] private EkipServisi Ekip { get; set; } = default!;
+    private string eski = "", yeni = "";
+    private string? sifreMesaj;
+    private bool sifreTamam;
+    private async Task SifreDegistir()
+    {
+        sifreMesaj = await Ekip.KendiSifresi(HesapId, eski, yeni);
+        sifreTamam = sifreMesaj is null;
+        sifreMesaj ??= "Şifren değişti. Birazdan yeni şifrenle tekrar giriş yapman istenecek.";
+        eski = yeni = "";
+    }
+    private AnalizGirdisi? girdi;
+    private AnalizSonucu? simdi, deneme;
+    private static string Fark(decimal d) => Math.Round(d) == 0 ? "₺0" : (d > 0 ? "+" : "−") + Bicim.Tl(Math.Abs(d));
+    private bool Gecerli => gun is >= 1 and <= 365 && new[] { a, b, c }.All(StokServisi.ZTablosu.ContainsKey);
+    private void Dene()
+    {
+        tamam = false;
+        if (Gecerli) deneme = StokServisi.Hesapla(girdi!, new ApplicationUser { HizmetA = a, HizmetB = b, HizmetC = c, KapsamaGun = gun });
+    }
+    private double a, b, c;
+    private int gun;
+    private bool tamam;
+    private string? hata;
+    private RenderFragment Secenekler => @<text>@foreach (var d in StokServisi.ZTablosu.Keys) { <option value="@d">%@d</option> }</text>;
+
+    protected override async Task Yenile()
+    {
+        var k = await Stok.KullaniciGetir(Kisi);
+        girdi = await Stok.GirdiGetir(Kisi);
+        simdi = deneme = StokServisi.Hesapla(girdi, k);
+        (a, b, c, gun) = (k.HizmetA, k.HizmetB, k.HizmetC, k.KapsamaGun);
+    }
+    private async Task Kaydet()
+    {
+        tamam = false;
+        hata = gun is < 1 or > 365 ? "Gün 1 ile 365 arasında olmalı."
+            : new[] { a, b, c }.All(StokServisi.ZTablosu.ContainsKey) ? null : "Listeden bir hizmet düzeyi seç.";
+        if (hata is not null) return;
+        await Stok.AyarKaydet(Kisi, a, b, c, gun);
+        Dene();
+        simdi = deneme;
+        tamam = true;
+    }
+}

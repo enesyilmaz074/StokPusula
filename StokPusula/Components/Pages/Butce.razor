@@ -1,0 +1,79 @@
+@page "/butce"
+@attribute [Authorize(Policy = Yetki.Patron)]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+@inject KasaServisi Defter
+@inject IJSRuntime Js
+<PageTitle>Bütçe planı | StokPusula</PageTitle>
+<h1>Param yetmiyorsa önce neyi alayım?</h1>
+<p class="soluk">Bütçeni yaz. Program parayı, stok bittiği için kaybedeceğin kârı en aza indirecek şekilde ürünlere dağıtır.</p>
+@if (analiz is { Yeterli: false }) { <p>Bu hesap için en az @StokServisi.EnAzAy tam aylık satış gerekiyor.</p> }
+else if (analiz is not null && !analiz.Siparisler.Any()) { <p>Bugün sipariş gerekmiyor, bütçe planına ihtiyacın yok.</p> }
+else if (analiz is not null)
+{
+    <form class="kutu" @onsubmit="Planla"><div class="alanlar">
+        <label>Bugün ne kadar harcayabilirsin? (₺)<input type="number" min="1" step="1" @bind="butce" /></label>
+        <label>Bir sonraki siparişi kaç gün sonra verirsin?<input type="number" min="1" max="365" @bind="aralik" /></label></div>
+        <p class="soluk">Kasada @Bicim.Tl(kasa) var. Önerilen bütün siparişlerin tutarı @Bicim.Tl(analiz.SiparisTutari).</p>
+        @if (hata is not null) { <p class="hata" role="alert">@hata</p> }
+        <p class="dugmeler"><button class="dugme">Planı hesapla</button></p></form>
+    @if (mesaj is not null) { <p class="tamam" role="status">@mesaj</p> }
+    @if (plan is not null)
+    {
+        <dl class="kartlar"><div><dt>Harcanacak</dt><dd>@Bicim.Tl(plan.Tutar)</dd></div><div><dt>Bütçeden kalan</dt><dd>@Bicim.Tl(planButce - plan.Tutar)</dd></div>
+            <div><dt>Korunan tahmini kâr</dt><dd>@Bicim.Tl((decimal)plan.KorunanKar)</dd></div><div><dt>Bütçe yetmediği için riskte kalan kâr</dt><dd>@Bicim.Tl((decimal)(plan.TamKar - plan.KorunanKar))</dd></div></dl>
+        @if (varsayimli > 0) { <p class="uyari">@varsayimli ürünün alış fiyatı yok. Kârı satış fiyatının %20'si sayıldı.</p> }
+        @foreach (var grup in Alinan.GroupBy(x => x.Durum.Urun.Tedarikci).OrderBy(g => g.Key == "").ThenBy(g => g.Key))
+        {
+            <section class="tedarikci" @key="grup.Key"><div class="grupbas"><h2>@(grup.Key == "" ? "Tedarikçisi yazılmamış ürünler" : grup.Key) <small>@Bicim.Tl(grup.Sum(x => x.Adet * x.Durum.Maliyet))</small></h2>
+                <button class="dugme ikincil kucuk" @onclick="() => Kopyala(grup)">WhatsApp metnini kopyala</button></div>
+                <div class="kaydir"><table><thead><tr><th>Ürün</th><th class="s">Kalan stok</th><th class="s gizle">Önerilen</th><th class="s">Bu bütçeyle al</th><th class="s">Tutar</th></tr></thead><tbody>
+                @foreach (var x in grup) { <tr @key="x.Durum.Urun.Id"><td><b>@x.Durum.Urun.Ad</b><small>@x.Durum.Urun.Kod</small></td><td class="s">@Bicim.Gun(x.Durum.YetmeGunu)</td><td class="s gizle">@x.Durum.Siparis.ToString("N0")</td>
+                    <td class="s"><span class="oneri">@x.Adet.ToString("N0")</span>@if (x.Durum.Urun.KoliAdedi > 1) { <small>@((x.Adet / x.Durum.Urun.KoliAdedi).ToString("N0")) koli</small> }</td><td class="s">@Bicim.Tl(x.Adet * x.Durum.Maliyet)</td></tr> }
+                </tbody></table></div></section>
+        }
+        @if (Alinan.Count == 0) { <p>Bu bütçe hiçbir ürünün en küçük kolisine yetmiyor.</p> }
+        else { <p class="dugmeler"><button class="dugme" disabled="@mesgul" @onclick="HepsiVerildi">Bu planı sipariş verdim</button></p> }
+        @if (Kalan.Count > 0) { <section class="blok"><h2>Bu bütçeye sığmayanlar</h2><p>@string.Join(", ", Kalan)</p></section> }
+    }
+}
+@code {
+    private AnalizSonucu? analiz;
+    private ButcePlani? plan;
+    private decimal kasa, butce, planButce;
+    private int aralik = 30, varsayimli;
+    private bool mesgul;
+    private string? hata, mesaj;
+    private List<(UrunDurumu Durum, int Adet)> Alinan = [];
+    private List<string> Kalan = [];
+    protected override async Task Yenile()
+    {
+        analiz = await Stok.AnalizEt(Kisi);
+        kasa = (await Defter.OzetGetir(Kisi)).Kasa;
+        if (!Hazir) { aralik = (int)analiz.KapsamaGun; butce = Math.Floor(Math.Max(0, kasa)); }
+    }
+    private void Planla()
+    {
+        mesaj = null;
+        hata = butce is <= 0 or > 10_000_000_000 ? "Bütçe 0'dan büyük olmalı." : aralik is < 1 or > 365 ? "Gün 1 ile 365 arasında olmalı." : null;
+        plan = null;
+        if (hata is not null) return;
+        plan = StokServisi.ButcePlanla(analiz!, butce, aralik); planButce = butce;
+        var s = analiz!.Siparisler.ToList();
+        Alinan = s.Select(x => (x, plan.Adetler.GetValueOrDefault(x.Urun.Kod))).Where(x => x.Item2 > 0).ToList();
+        Kalan = s.Where(x => plan.Adetler.GetValueOrDefault(x.Urun.Kod) == 0).Select(x => x.Urun.Ad).ToList();
+        varsayimli = s.Count(x => x.Urun.AlisFiyati is null);
+    }
+    private async Task Kopyala(IEnumerable<(UrunDurumu Durum, int Adet)> g)
+        => mesaj = await Js.InvokeAsync<bool>("stokPusula.kopyala", Bicim.SiparisMetni(g.Select(x => (x.Durum.Urun, x.Adet)))) ? "Sipariş metni kopyalandı." : "Metin kopyalanamadı.";
+    private async Task HepsiVerildi()
+    {
+        if (mesgul) return;
+        mesgul = true;
+        foreach (var (d, adet) in Alinan) await Stok.SiparisVerildi(Kisi, d.Urun.Kod, adet);
+        mesaj = $"{Alinan.Count} ürün yolda sayıldı. Mal gelince Ürünler sayfasında \"Geldi\" de.";
+        plan = null;
+        await Yenile();
+        mesgul = false;
+    }
+}

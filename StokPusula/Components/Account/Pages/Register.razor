@@ -1,0 +1,39 @@
+@page "/Account/Register"
+@inject UserManager<ApplicationUser> Kullanicilar
+@inject SignInManager<ApplicationUser> Giris
+@inject IdentityRedirectManager Yonlendir
+<PageTitle>Hesap aç | StokPusula</PageTitle>
+<div class="dar">
+    <h1>Hesap aç</h1>
+    <EditForm Model="Form" method="post" OnValidSubmit="Kaydet" FormName="kayit" class="kutu">
+        <DataAnnotationsValidator />
+        @if (hatalar is not null) { <div class="hata" role="alert">@foreach (var h in hatalar) { <div>@h</div> }</div> }
+        <label>İşletme adı<InputText @bind-Value="Form.IsletmeAdi" autocomplete="organization" /><ValidationMessage For="() => Form.IsletmeAdi" /></label>
+        <label>E-posta<InputText @bind-Value="Form.Eposta" type="email" autocomplete="username" /><ValidationMessage For="() => Form.Eposta" /></label>
+        <label>Şifre<InputText @bind-Value="Form.Sifre" type="password" autocomplete="new-password" /><small>En az 8 karakter, bir küçük harf ve bir rakam</small><ValidationMessage For="() => Form.Sifre" /></label>
+        <label>Şifre (tekrar)<InputText @bind-Value="Form.Tekrar" type="password" autocomplete="new-password" /><ValidationMessage For="() => Form.Tekrar" /></label>
+        <button class="dugme">Hesap aç</button>
+    </EditForm>
+    <p>Hesabın var mı? <a href="Account/Login">Giriş yap</a></p>
+</div>
+@code {
+    private IEnumerable<string>? hatalar;
+    [SupplyParameterFromForm] private Model Form { get; set; } = default!;
+    protected override void OnInitialized() => Form ??= new();
+
+    private async Task Kaydet()
+    {
+        var k = new ApplicationUser { UserName = Form.Eposta.Trim(), Email = Form.Eposta.Trim(), IsletmeAdi = Form.IsletmeAdi.Trim() };
+        var s = await Kullanicilar.CreateAsync(k, Form.Sifre);
+        if (!s.Succeeded) { hatalar = s.Errors.Select(e => e.Description).Distinct(); return; }
+        await Giris.SignInAsync(k, isPersistent: false);
+        Yonlendir.RedirectTo("panel");
+    }
+    private sealed class Model
+    {
+        [Required(ErrorMessage = "İşletme adını yaz."), MaxLength(100, ErrorMessage = "En fazla 100 karakter.")] public string IsletmeAdi { get; set; } = "";
+        [Required(ErrorMessage = "E-postanı yaz."), EmailAddress(ErrorMessage = "Geçerli bir e-posta yaz.")] public string Eposta { get; set; } = "";
+        [Required(ErrorMessage = "Şifre yaz.")] public string Sifre { get; set; } = "";
+        [Compare(nameof(Sifre), ErrorMessage = "Şifreler aynı değil.")] public string Tekrar { get; set; } = "";
+    }
+}

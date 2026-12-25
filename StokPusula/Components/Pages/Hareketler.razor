@@ -1,0 +1,22 @@
+@page "/hareketler"
+@attribute [Authorize(Policy = Yetki.Patron)]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+<PageTitle>Stok hareketleri | StokPusula</PageTitle>
+<h1>Stok hareketleri</h1>
+<p class="soluk">Eldeki stok ne zaman ve neden değişti? Kayıt, bu özelliğin eklendiği günden itibaren tutulur.</p>
+<label class="ara">Ürün<select value="@urunId" @onchange="Sec"><option value="0">Tüm ürünler</option>@foreach (var u in urunler) { <option value="@u.Id">@u.Ad (@u.Kod)</option> }</select></label>
+@if (Hazir && liste.Count == 0) { <p class="soluk">Henüz kayıt yok. Satış, mal kabul, Excel yükleme, düzeltme ve sayım yaptıkça burada görünecek.</p> }
+else if (Hazir) { <HareketTablosu Hareketler="liste" /> @if (liste.Count == Adet) { <p class="soluk">Son @Adet kayıt gösteriliyor.</p> } }
+@code {
+    private const int Adet = 200;
+    private List<Urun> urunler = [];
+    private List<StokHareketi> liste = [];
+    private int urunId;
+    protected override async Task Yenile()
+    {
+        urunler = await Stok.UrunleriGetir(Kisi);
+        liste = await Stok.HareketleriGetir(Kisi, urunId == 0 ? null : urunId, Adet);
+    }
+    private async Task Sec(ChangeEventArgs e) { urunId = int.TryParse(e.Value?.ToString(), out var i) ? i : 0; await Yenile(); }
+}

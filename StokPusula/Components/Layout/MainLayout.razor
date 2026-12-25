@@ -1,0 +1,32 @@
+@inherits LayoutComponentBase
+
+<AuthorizeView>
+    <Authorized>
+        <div class="kabuk">
+            <aside class="yan">
+                <div class="yanbas"><a class="marka" href="/"><img src="pusula.svg" alt="" width="28" height="28" /> StokPusula</a>
+                    <button type="button" class="dugme sade menudugme" aria-label="Menüyü aç veya kapat" onclick="document.querySelector('.yan').classList.toggle('acik')">Menü</button></div>
+                <nav aria-label="Ana menü">
+                    @if (context.User.KasiyerMi()) { <NavLink href="satislar">Satışlar</NavLink> }
+                    else
+                    {
+                        <NavLink href="panel">Panel</NavLink><NavLink href="satislar">Satışlar</NavLink><NavLink href="urunler">Ürünler</NavLink><NavLink href="kasa">Kasa ve borç</NavLink>
+                        <h2>Sipariş kararı</h2><NavLink href="butce">Bütçe planı</NavLink><NavLink href="zam">Zam öncesi alım</NavLink><NavLink href="isabet">Tahmin isabeti</NavLink>
+                        <h2>Depo</h2><NavLink href="nakit">Ölü ve fazla stok</NavLink><NavLink href="sayim">Sayım</NavLink><NavLink href="hareketler">Stok hareketleri</NavLink>
+                        <h2>Veri ve hesap</h2><NavLink href="dosya">Dosyamı tanı</NavLink><NavLink href="yukle">Şablonla yükle</NavLink><NavLink href="ekip">Kasiyerler</NavLink><NavLink href="ayarlar">Ayarlar</NavLink>
+                    }
+                    <form action="cikis" method="post" data-enhance="false"><AntiforgeryToken /><button class="dugme sade">Çıkış yap</button></form>
+                </nav>
+            </aside>
+            <main>@Body</main>
+        </div>
+    </Authorized>
+    <NotAuthorized>
+        <header class="ust"><a class="marka" href="/"><img src="pusula.svg" alt="" width="28" height="28" /> StokPusula</a>
+            <nav aria-label="Ana menü"><NavLink href="Account/Login">Giriş yap</NavLink><NavLink href="Account/Register">Hesap aç</NavLink></nav></header>
+        <main>@Body</main>
+    </NotAuthorized>
+</AuthorizeView>
+<div id="blazor-error-ui" data-nosnippet>
+    Beklenmeyen bir hata oluştu. <a href="." class="reload">Sayfayı yenile</a>
+</div>

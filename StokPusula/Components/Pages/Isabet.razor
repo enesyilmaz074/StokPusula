@@ -1,0 +1,24 @@
+@page "/isabet"
+@attribute [Authorize(Policy = Yetki.Patron)]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+<PageTitle>Tahmin isabeti | StokPusula</PageTitle>
+@if (Hazir && s is null) { <h1>Tahmin isabeti</h1><p class="soluk">Ölçmek için en az @(TahminIsabeti.EnAzGecmis + 1) tam aylık satış gerekiyor.</p> }
+else if (s is not null)
+{
+    <h1>Tahminler ortalama %@((s.Sapma * 100).ToString("N0")) saptı</h1>
+    <p>Son @s.Aylar.Count ayın her biri için, yalnızca o aydan önceki satışlara bakılarak tahmin yapıldı ve gerçekle kıyaslandı. "Gelecek ay geçen ay kadar satılır" demek olan en basit yöntem aynı aylarda <b>%@((s.BasitSapma * 100).ToString("N0"))</b> saptı.</p>
+    <p class="@(s.Sapma <= s.BasitSapma ? "tamam" : "uyari")">@(s.Sapma <= s.BasitSapma ? "Program basit yöntemden daha isabetli." : "Bu dönemde basit yöntem daha isabetliydi. Satışların hızlı değişiyor olabilir, önerileri trend etiketiyle birlikte değerlendir.")
+        @(Math.Abs(s.Yon) < .05 ? "" : s.Yon > 0 ? $" Tahminler toplamda %{s.Yon * 100:N0} fazla çıktı." : $" Tahminler toplamda %{-s.Yon * 100:N0} az kaldı.")</p>
+    <section class="blok"><h2>Aylara göre</h2><div class="kaydir"><table><thead><tr><th>Ay</th><th class="s">Tahmin</th><th class="s">Gerçek</th><th class="s">Ürün bazında sapma</th></tr></thead><tbody>
+        @foreach (var a in s.Aylar) { <tr><td>@a.Ay.ToString("MMMM yyyy")</td><td class="s">@a.Tahmin.ToString("N0")</td><td class="s">@a.Gercek.ToString("N0")</td><td class="s">@(a.Gercek == 0 ? "-" : $"%{a.MutlakHata / a.Gercek * 100:N0}")</td></tr> }
+    </tbody></table></div></section>
+    <section class="blok"><h2>En çok yanılınan ürünler</h2><div class="kaydir"><table><thead><tr><th>Ürün</th><th class="s">Tahmin</th><th class="s">Gerçek</th><th class="s">Sapma</th></tr></thead><tbody>
+        @foreach (var u in s.Urunler.Take(15)) { <tr @key="u.Kod"><td><b>@u.Ad</b><small>@u.Kod</small></td><td class="s">@u.Tahmin.ToString("N0")</td><td class="s">@u.Gercek.ToString("N0")</td><td class="s">@(u.Gercek == 0 ? "satış yok" : $"%{u.MutlakHata / u.Gercek * 100:N0}")</td></tr> }
+    </tbody></table></div></section>
+    <p class="soluk">Mevsim bilgisi ancak tahminden önce 12 aylık veri varsa kullanılır. Verin bir yılı geçtikçe sezonluk ürünlerin isabeti ölçülebilir hale gelir.</p>
+}
+@code {
+    private IsabetSonucu? s;
+    protected override async Task Yenile() => s = await Stok.IsabetOlc(Kisi);
+}

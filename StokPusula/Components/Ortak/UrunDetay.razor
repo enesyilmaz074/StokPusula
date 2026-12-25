@@ -1,0 +1,90 @@
+@using System.Globalization
+@inject IJSRuntime Js
+@inject StokServisi Stok
+<dialog @ref="pencere" class="detay" aria-labelledby="detay-ad" @onclose="Kapat">
+    <div class="baslik">
+        <div><h2 id="detay-ad">@Durum.Urun.Ad</h2><p class="soluk">@Durum.Urun.Kod@(Durum.Urun.Tedarikci == "" ? "" : ", " + Durum.Urun.Tedarikci)</p></div>
+        <button class="dugme ikincil kucuk" @onclick="Kapat">Kapat</button>
+    </div>
+    <dl class="ozet">
+        <div><dt>Eldeki stok</dt><dd>@Durum.Urun.MevcutStok.ToString("N0")</dd></div>
+        <div><dt>Kaç gün yeter</dt><dd>@Bicim.Gun(Durum.YetmeGunu)</dd></div>
+        <div><dt>Sipariş noktası</dt><dd>@(Durum.Sonuc?.SiparisNoktasi.ToString("N0") ?? "-")</dd></div>
+        <div><dt>Emniyet stoğu</dt><dd>@(Durum.Sonuc?.EmniyetStogu.ToString("N0") ?? "-")</dd></div>
+    </dl>
+    <TrendRozeti Deger="Durum.Trend" Durum="Durum" />
+    @if (Durum.Sezonluk) { <p class="soluk">Sezonluk ürün: hesap yıl ortalamasına değil, önümüzdeki günlerin geçen yılki satışına göre yapıldı.</p> }
+    @if (Durum.Sonuc is { } s)
+    {
+        <h3>Aylık satış (adet)</h3>
+        <svg viewBox="0 0 @W @H" role="img" aria-label="@($"{Durum.Urun.Ad} aylık satış grafiği")">
+            @foreach (var c in new[] { 0, Tavan / 2, Tavan })
+            {
+                <g><line x1="@Sol" x2="@(W - Sag)" y1="@Y(c)" y2="@Y(c)" class="izgara" />
+                <text x="@(Sol - 6)" y="@Y(c)" dy="4" text-anchor="end">@c.ToString("N0")</text></g>
+            }
+            @for (var i = 0; i < Durum.AylikSatis.Count; i++)
+            {
+                var n = Durum.AylikSatis[i]; var ay = Baslangic.AddMonths(i);
+                <g class="ay"><title>@ay.ToString("MMMM yyyy"): @n.ToString("N0") adet</title>
+                    <rect x="@S(Sol + i * Adim)" y="@Ust" width="@S(Adim)" height="@(H - Ust - Alt)" fill="transparent" />
+                    @if (n > 0) { <path d="@Sutun(i, n)" class="sutun" /> }
+                    <text x="@S(Sol + (i + .5) * Adim)" y="@(H - 12)" text-anchor="middle">@ay.ToString("MMM")</text></g>
+            }
+            <line x1="@Sol" x2="@(W - Sag)" y1="@Y(s.SiparisNoktasi)" y2="@Y(s.SiparisNoktasi)" class="cizgi nokta" />
+            <line x1="@Sol" x2="@(W - Sag)" y1="@Y(s.EmniyetStogu)" y2="@Y(s.EmniyetStogu)" class="cizgi emniyet" />
+            <text x="@(W - Sag + 6)" y="@S(EtiketY.Item1)" dy="4" class="etiket">Sipariş noktası @s.SiparisNoktasi.ToString("N0")</text>
+            <text x="@(W - Sag + 6)" y="@S(EtiketY.Item2)" dy="4" class="etiket">Emniyet stoğu @s.EmniyetStogu.ToString("N0")</text>
+        </svg>
+        <p class="soluk">Sütunlar aylık satışı, çizgiler stok seviyelerini gösterir. Eldeki stok turuncu çizgiye inince sipariş verilir.</p>
+        <details><summary>Rakamları tablo olarak göster</summary>
+            <table><tbody>@for (var i = 0; i < Durum.AylikSatis.Count; i++) { <tr><td>@Baslangic.AddMonths(i).ToString("MMMM yyyy")</td><td class="s">@Durum.AylikSatis[i].ToString("N0")</td></tr> }</tbody></table>
+        </details>
+    }
+    else { <p class="soluk">Bu dönemde satışı olmadığı için grafik ve sipariş noktası yok. Son satış: @(Durum.SonSatis?.ToString("dd.MM.yyyy") ?? "kayıt yok").</p> }
+    <h3>Son stok hareketleri</h3>
+    @if (hareketler.Count == 0) { <p class="soluk">Henüz kayıt yok.</p> }
+    else { <HareketTablosu Hareketler="hareketler" UrunGoster="false" /> }
+</dialog>
+@code {
+    [Parameter, EditorRequired] public UrunDurumu Durum { get; set; } = default!;
+    [Parameter, EditorRequired] public DateOnly Baslangic { get; set; }
+    [Parameter, EditorRequired] public string Kisi { get; set; } = "";
+    [Parameter] public EventCallback Kapandi { get; set; }
+    private const int W = 700, H = 270, Sol = 46, Sag = 150, Ust = 14, Alt = 34;
+    private ElementReference pencere;
+    private List<StokHareketi> hareketler = [];
+    private int Tavan;
+    private double Adim => (double)(W - Sol - Sag) / Math.Max(1, Durum.AylikSatis.Count);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var enBuyuk = Math.Max(Durum.AylikSatis.DefaultIfEmpty(0).Max(), Durum.Sonuc?.SiparisNoktasi ?? 0);
+        // Ekseni yuvarlak ve çift bir sayıda bitir
+        var basamak = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(10, enBuyuk))));
+        Tavan = (int)(new[] { 1, 2, 4, 6, 8, 10 }.First(k => k * basamak >= enBuyuk) * basamak);
+        hareketler = await Stok.HareketleriGetir(Kisi, Durum.Urun.Id, 10);
+    }
+    protected override async Task OnAfterRenderAsync(bool ilk) { if (ilk) await Js.InvokeVoidAsync("stokPusula.ac", pencere); }
+    private Task Kapat() => Kapandi.InvokeAsync();
+
+    // SVG ondalıkta nokta ister, Türkçe biçim virgül yazar.
+    private static string S(double x) => x.ToString("0.##", CultureInfo.InvariantCulture);
+    private double Yd(double v) => H - Alt - v / Tavan * (H - Ust - Alt);
+    private string Y(double v) => S(Yd(v));
+    private (double, double) EtiketY
+    {
+        get
+        {
+            double a = Yd(Durum.Sonuc!.SiparisNoktasi), b = Yd(Durum.Sonuc.EmniyetStogu);
+            if (b - a < 16) { b = Math.Min(H - Alt, b + 8); a = b - 16; }
+            return (a, b);
+        }
+    }
+    private string Sutun(int i, int n)
+    {
+        var g = Math.Min(24, Adim - 4); var x = Sol + i * Adim + (Adim - g) / 2; double y = Yd(n), alt = H - Alt;
+        var r = Math.Min(4, alt - y);
+        return $"M{S(x)} {S(alt)}V{S(y + r)}Q{S(x)} {S(y)} {S(x + r)} {S(y)}H{S(x + g - r)}Q{S(x + g)} {S(y)} {S(x + g)} {S(y + r)}V{S(alt)}Z";
+    }
+}

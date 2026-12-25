@@ -1,0 +1,86 @@
+@page "/satislar"
+@attribute [Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+<PageTitle>Satışlar | StokPusula</PageTitle>
+<h1>Satışlar</h1>
+
+@if (Hazir && urunler.Count == 0)
+{
+    <p class="soluk">Satış girmek için önce @if (Kasiyer) { <span>patronun ürün eklemesi gerekiyor.</span> } else { <a href="urunler">ürün ekle</a> }</p>
+}
+else if (Hazir)
+{
+    <form class="kutu" @onsubmit="Ekle">
+        <h2>Satış ekle</h2>
+        <div class="alanlar">
+            <label class="genis">Ürün
+                <select value="@urunId" @onchange="UrunSec">
+                    <option value="0">Ürün seç</option>
+                    @foreach (var u in urunler) { <option value="@u.Id">@u.Ad (@u.Kod)</option> }
+                </select></label>
+            <label>Tarih<input type="date" @bind="tarih" /></label>
+            <label>Adet<input type="number" min="1" @bind="adet" /></label>
+            <label>Birim fiyat (₺)<input type="number" min="0.01" step="0.01" @bind="fiyat" disabled="@Kasiyer" /></label>
+        </div>
+        <label class="onay"><input type="checkbox" @bind="stoktanDus" /> Eldeki stoktan düş</label>
+        <label class="onay"><input type="checkbox" @bind="kasayaYaz" /> Tutarı kasaya ekle</label>
+        @if (adet > 0 && fiyat > 0) { <p class="tutar">Toplam ₺@((adet * fiyat).ToString("N2"))</p> }
+        @if (hata is not null) { <p class="hata" role="alert">@hata</p> }
+        @if (tamam is not null) { <p class="tamam" role="status">@tamam</p> }
+        <p class="dugmeler"><button class="dugme">Satışı kaydet</button></p>
+    </form>
+
+    @if (toplam > 0)
+    {
+        <h2>Son satışlar</h2>
+        <div class="kaydir">
+            <table>
+                <thead><tr><th>Tarih</th><th>Ürün</th><th class="s">Adet</th><th class="s">Birim fiyat</th><th class="gizle">Giren</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var s in satislar)
+                {
+                    <tr @key="s.Id"><td>@s.Tarih.ToString("dd.MM.yyyy")</td><td>@s.Urun!.Ad</td><td class="s">@s.Adet.ToString("N0")</td><td class="s">₺@s.BirimFiyat.ToString("N2")</td><td class="gizle">@(s.Kim == "" ? "dosya" : s.Kim)</td>
+                        <td class="s islem">
+                            @if (Kasiyer) { }
+                            else if (silinecek == s.Id) { <span>Kasadan da silinir, stok değişmez.</span> <button class="dugme tehlike kucuk" @onclick="() => Sil(s.Id)">Sil</button> <button class="dugme ikincil kucuk" @onclick="() => silinecek = 0">Vazgeç</button> }
+                            else { <button class="dugme sade kucuk" @onclick="() => silinecek = s.Id">Sil</button> }
+                        </td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <p class="soluk">Toplam @toplam.ToString("N0") satış kaydından son @satislar.Count tanesi gösteriliyor.</p>
+    }
+}
+
+@code {
+    private List<Urun> urunler = [];
+    private List<Satis> satislar = [];
+    private int toplam, urunId, silinecek, adet = 1;
+    private decimal fiyat;
+    private DateOnly tarih = DateOnly.FromDateTime(DateTime.Today);
+    private bool stoktanDus = true, kasayaYaz = true;
+    private string? hata, tamam;
+
+    protected override async Task Yenile()
+    {
+        urunler = await Stok.UrunleriGetir(Kisi);
+        (satislar, toplam) = await Stok.SatislariGetir(Kisi, 50);
+    }
+    private void UrunSec(ChangeEventArgs e)
+    {
+        urunId = int.TryParse(e.Value?.ToString(), out var id) ? id : 0;
+        fiyat = urunler.FirstOrDefault(u => u.Id == urunId)?.SatisFiyati ?? 0;
+    }
+    private async Task Ekle()
+    {
+        tamam = null;
+        hata = urunId == 0 ? "Ürün seç." : await Stok.SatisEkle(Kisi, urunId, tarih, adet, Kasiyer ? null : fiyat, stoktanDus, kasayaYaz);
+        if (hata is not null) return;
+        tamam = $"{adet} adet satış kaydedildi.";
+        adet = 1;
+        await Yenile();
+    }
+    private async Task Sil(int id) { if (Kasiyer) return; await Stok.SatisSil(Kisi, id); silinecek = 0; await Yenile(); }
+}

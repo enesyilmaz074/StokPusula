@@ -1,0 +1,44 @@
+@page "/ekip"
+@attribute [Authorize(Policy = Yetki.Patron)]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+@inject EkipServisi Servis
+<PageTitle>Kasiyerler | StokPusula</PageTitle>
+<h1>Kasiyerler</h1>
+<p class="soluk">Kasiyer yalnızca satış girer. Alış fiyatlarını, kasayı, siparişleri ve ayarları göremez, fiyat değiştiremez, satış silemez.</p>
+<form class="kutu" @onsubmit="Ekle"><h2>Kasiyer ekle</h2><div class="alanlar">
+    <label>Ad<input @bind="ad" maxlength="100" /></label><label>E-posta<input type="email" autocomplete="off" @bind="eposta" /></label><label>Şifre<input type="password" autocomplete="new-password" @bind="sifre" /><small>En az 8 karakter, bir küçük harf ve bir rakam</small></label></div>
+    @if (mesaj is not null) { <p class="@(hata ? "hata" : "tamam")" role="status">@mesaj</p> }
+    <p class="dugmeler"><button class="dugme" disabled="@mesgul">Hesabı oluştur</button></p></form>
+@if (liste.Count > 0)
+{
+    <div class="kaydir"><table><thead><tr><th>Kasiyer</th><th>İşlem</th></tr></thead><tbody>
+    @foreach (var c in liste)
+    {
+        <tr @key="c.Id"><td><b>@c.Ad</b><small>@c.Eposta</small></td><td>
+            @if (secili == c.Id && silme) { <span>Hesap silinsin mi? Girdiği satışlar kalır.</span> <button class="dugme tehlike kucuk" @onclick="() => Sil(c.Id)">Sil</button> <button class="dugme ikincil kucuk" @onclick="Vazgec">Vazgeç</button> }
+            else if (secili == c.Id) { <input class="satirici" type="password" autocomplete="new-password" aria-label="Yeni şifre" placeholder="Yeni şifre" @bind="yeniSifre" /> <button class="dugme kucuk" @onclick="() => Yenisi(c.Id)">Kaydet</button> <button class="dugme ikincil kucuk" @onclick="Vazgec">Vazgeç</button> }
+            else { <button class="dugme sade kucuk" @onclick="() => { secili = c.Id; silme = false; }">Şifresini yenile</button> <button class="dugme sade kucuk" @onclick="() => { secili = c.Id; silme = true; }">Hesabı sil</button> }
+        </td></tr>
+    }
+    </tbody></table></div>
+}
+@code {
+    private List<Calisan> liste = [];
+    private string ad = "", eposta = "", sifre = "", yeniSifre = "", secili = "";
+    private string? mesaj;
+    private bool hata, silme, mesgul;
+    protected override async Task Yenile() => liste = await Servis.Getir(Kisi);
+    private void Vazgec() { secili = yeniSifre = ""; }
+    private async Task Bitir(string? sonuc, string basarili) { hata = sonuc is not null; mesaj = sonuc ?? basarili; if (!hata) Vazgec(); await Yenile(); }
+    private async Task Ekle()
+    {
+        if (mesgul) return;
+        mesgul = true;
+        await Bitir(await Servis.Ekle(Kisi, ad, eposta, sifre), $"{ad.Trim()} artık bu e-posta ve şifreyle giriş yapabilir.");
+        if (!hata) ad = eposta = "";
+        sifre = ""; mesgul = false;
+    }
+    private async Task Yenisi(string id) => await Bitir(await Servis.SifreYenile(Kisi, id, yeniSifre), "Şifre yenilendi.");
+    private async Task Sil(string id) => await Bitir(await Servis.Sil(Kisi, id), "Hesap silindi.");
+}

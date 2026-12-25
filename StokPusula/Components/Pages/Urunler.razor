@@ -1,0 +1,106 @@
+@page "/urunler"
+@attribute [Authorize(Policy = Yetki.Patron)]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+<PageTitle>Ürünler | StokPusula</PageTitle>
+<div class="baslik"><h1>Ürünler</h1><button class="dugme" @onclick="() => Ac(new Urun())">Ürün ekle</button></div>
+
+@if (mesaj is not null) { <p class="tamam" role="status">@mesaj</p> }
+@if (form is not null)
+{
+    <EditForm Model="form" OnValidSubmit="Kaydet" class="kutu" FormName="urun">
+        <DataAnnotationsValidator />
+        <h2>@(form.Id == 0 ? "Yeni ürün" : "Ürünü düzenle")</h2>
+        <div class="alanlar">
+            <label>Kod<InputText @bind-Value="form.Kod" /><ValidationMessage For="() => form.Kod" /></label>
+            <label class="genis">Ad<InputText @bind-Value="form.Ad" /><ValidationMessage For="() => form.Ad" /></label>
+            <label>Eldeki stok<InputNumber @bind-Value="form.MevcutStok" /><ValidationMessage For="() => form.MevcutStok" /></label>
+            <label>Yoldaki sipariş<InputNumber @bind-Value="form.YoldakiStok" /><ValidationMessage For="() => form.YoldakiStok" /></label>
+            <label>Tedarik süresi (gün)<InputNumber @bind-Value="form.TedarikGun" /><ValidationMessage For="() => form.TedarikGun" /></label>
+            <label>Satış fiyatı (₺)<InputNumber @bind-Value="form.SatisFiyati" step="0.01" /><ValidationMessage For="() => form.SatisFiyati" /></label>
+            <label>Alış fiyatı (₺)<InputNumber @bind-Value="form.AlisFiyati" step="0.01" /><ValidationMessage For="() => form.AlisFiyati" /></label>
+            <label>Tedarikçi<InputText @bind-Value="form.Tedarikci" list="tedarikciler" /><ValidationMessage For="() => form.Tedarikci" /></label>
+            <label>Paket / koli adedi<InputNumber @bind-Value="form.KoliAdedi" /><ValidationMessage For="() => form.KoliAdedi" /></label>
+            <label>Minimum sipariş<InputNumber @bind-Value="form.MinSiparis" /><ValidationMessage For="() => form.MinSiparis" /></label>
+            <label>Mevsim
+                <InputSelect @bind-Value="form.Mevsim">
+                    <option value="@MevsimAyari.Otomatik">Program karar versin</option>
+                    <option value="@MevsimAyari.Sezonluk">Sezonluk ürün</option>
+                    <option value="@MevsimAyari.SezonlukDegil">Sezonluk değil</option>
+                </InputSelect></label>
+            <datalist id="tedarikciler">@foreach (var t in urunler.Select(u => u.Tedarikci).Where(t => t != "").Distinct().Order()) { <option value="@t"></option> }</datalist>
+        </div>
+        @if (hata is not null) { <p class="hata" role="alert">@hata</p> }
+        <p class="dugmeler"><button class="dugme">Kaydet</button><button type="button" class="dugme ikincil" @onclick="() => form = null">Vazgeç</button></p>
+    </EditForm>
+}
+
+@if (Hazir && urunler.Count == 0 && form is null)
+{
+    <p class="soluk">Henüz ürün yok. Tek tek ekleyebilir ya da <a href="yukle">Excel ile toplu yükleyebilirsin</a>.</p>
+}
+else if (urunler.Count > 0)
+{
+    <label class="ara">Ürün ara<input @bind="ara" @bind:event="oninput" placeholder="Ad veya kod" /></label>
+    <div class="kaydir">
+        <table>
+            <thead><tr><th>Ürün</th><th>Tedarikçi</th><th class="s">Eldeki</th><th class="s">Yolda</th><th class="s">Tedarik</th><th class="s">Fiyat</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var u in Suzulen.Take(EnFazla))
+            {
+                <tr @key="u.Id">
+                    <td><b>@u.Ad</b><small>@u.Kod</small></td>
+                    <td>@(u.Tedarikci == "" ? "-" : u.Tedarikci)@if (u.KoliAdedi > 1) { <small>koli: @u.KoliAdedi adet</small> }</td>
+                    <td class="s">@u.MevcutStok.ToString("N0")</td>
+                    <td class="s">@if (u.YoldakiStok > 0) { @u.YoldakiStok.ToString("N0") <button class="dugme ikincil kucuk" @onclick="() => Geldi(u.Id)">Geldi</button> } else { <span class="soluk">0</span> }</td>
+                    <td class="s">@u.TedarikGun gün</td>
+                    <td class="s">₺@u.SatisFiyati.ToString("N2")</td>
+                    <td class="s islem">
+                        @if (silinecek == u.Id)
+                        {
+                            <span>Satışlarıyla birlikte silinsin mi?</span>
+                            <button class="dugme tehlike kucuk" @onclick="() => Sil(u.Id)">Sil</button>
+                            <button class="dugme ikincil kucuk" @onclick="() => silinecek = 0">Vazgeç</button>
+                        }
+                        else
+                        {
+                            <button class="dugme sade kucuk" @onclick="() => Ac(u)">Düzenle</button>
+                            <button class="dugme sade kucuk" @onclick="() => silinecek = u.Id">Sil</button>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    @if (Suzulen.Count() > EnFazla) { <p class="soluk">İlk @EnFazla ürün gösteriliyor. Diğerleri için arama yap.</p> }
+}
+
+@code {
+    private const int EnFazla = 200;
+    private List<Urun> urunler = [];
+    private Urun? form;
+    private string? hata, mesaj;
+    private string ara = "";
+    private int silinecek;
+    private IEnumerable<Urun> Suzulen => urunler.Where(u =>
+        u.Ad.Contains(ara.Trim(), StringComparison.CurrentCultureIgnoreCase) || u.Kod.Contains(ara.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task Yenile() => urunler = await Stok.UrunleriGetir(Kisi);
+
+    private void Ac(Urun u)
+    {
+        hata = null;
+        form = new Urun { Id = u.Id, Kod = u.Kod, Ad = u.Ad, MevcutStok = u.MevcutStok, YoldakiStok = u.YoldakiStok, TedarikGun = u.TedarikGun, SatisFiyati = u.SatisFiyati,
+            AlisFiyati = u.AlisFiyati, Tedarikci = u.Tedarikci, KoliAdedi = u.KoliAdedi, MinSiparis = u.MinSiparis, Mevsim = u.Mevsim };
+    }
+    private async Task Kaydet()
+    {
+        hata = await Stok.UrunKaydet(Kisi, form!);
+        if (hata is not null) return;
+        form = null;
+        await Yenile();
+    }
+    private async Task Sil(int id) { await Stok.UrunSil(Kisi, id); silinecek = 0; await Yenile(); }
+    private async Task Geldi(int id) { mesaj = await Stok.SiparisGeldi(Kisi, id); await Yenile(); }
+}

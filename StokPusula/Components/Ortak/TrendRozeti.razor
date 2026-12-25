@@ -1,0 +1,13 @@
+@* Sezonluk üründe hızlanma ve yavaşlama mevsimin kendisidir, ayrıca gösterilmez. *@
+@if (Durum?.Sezonluk == true) { }
+else if (Deger == Trend.Hizlaniyor) { <span class="rozet hizli" title="Son 30 günün satışı önceki 6 ay ortalamasından en az %25 yüksek">▲ Hızlanıyor</span> }
+else if (Deger == Trend.Yavasliyor) { <span class="rozet yavas" title="Son 30 günün satışı önceki 6 ay ortalamasından en az %25 düşük">▼ Yavaşlıyor</span> }
+@if (Durum?.Sezonluk == true)
+{
+    if (Durum.SezonOrani >= 1.3) { <span class="rozet sezon" title="Mal geldiğinde sezonda olacak">☀ Sezonu geliyor</span> }
+    else if (Durum.SezonOrani <= .6) { <span class="rozet disi" title="Mal geldiğinde sezon dışında olacak, az öneriliyor">Sezon dışı</span> }
+    else { <span class="rozet disi">Sezonluk</span> }
+}
+@code {
+    [Parameter] public UrunDurumu? Durum { get; set; }
+    [Parameter] public Trend Deger { get; set; } }

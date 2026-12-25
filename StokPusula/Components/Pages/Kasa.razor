@@ -1,0 +1,78 @@
+@page "/kasa"
+@attribute [Authorize(Policy = Yetki.Patron)]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+@inject KasaServisi Defter
+<PageTitle>Kasa ve borç | StokPusula</PageTitle>
+@if (ozet is not null)
+{
+    <h1>Kasada @Bicim.Tl(ozet.Kasa) var</h1>
+    <p class="soluk">Tedarikçilere @Bicim.Tl(ozet.ToplamBorc) borcun var. Borcu ödersen elinde @(ozet.Kasa - ozet.ToplamBorc < 0 ? "−" : "")@Bicim.Tl(Math.Abs(ozet.Kasa - ozet.ToplamBorc)) kalır.</p>
+    @if (!ozet.AcilisVar) { <p class="uyari">Bakiyenin gerçeği göstermesi için önce kasadaki parayı "Açılış bakiyesi" olarak gir.</p> }
+
+    <form class="kutu" @onsubmit="Ekle">
+        <h2>Kayıt ekle</h2>
+        <div class="alanlar">
+            <label>Ne oldu?<select @bind="tur">@foreach (var t in Turler) { <option value="@t">@Bicim.Ad(t)</option> }</select></label>
+            <label>Tutar (₺)<input type="number" min="0.01" step="0.01" @bind="tutar" /></label>
+            @if (TedarikciGerek) { <label>Tedarikçi<input list="ted" @bind="tedarikci" /><datalist id="ted">@foreach (var t in tedarikciler) { <option value="@t"></option> }</datalist></label> }
+            <label>Açıklama<input maxlength="200" @bind="aciklama" placeholder="Kira, fatura no..." /></label>
+        </div>
+        @if (hata is not null) { <p class="hata" role="alert">@hata</p> }
+        <p class="dugmeler"><button class="dugme">Kaydet</button></p>
+    </form>
+
+    @if (ozet.Borclar.Count > 0)
+    {
+        <section class="blok"><h2>Tedarikçi borçları</h2><div class="kaydir"><table><thead><tr><th>Tedarikçi</th><th class="s">Borç</th><th></th></tr></thead><tbody>
+            @foreach (var (ad, borc) in ozet.Borclar) { <tr @key="ad"><td><b>@(ad == "" ? "Tedarikçisi yazılmamış" : ad)</b></td><td class="s">@(borc < 0 ? "Alacak " : "")@Bicim.Tl(Math.Abs(borc))</td><td class="s">@if (borc > 0 && ad != "") { <button class="dugme ikincil kucuk" @onclick="() => Odeme(ad, borc)">Ödeme gir</button> }</td></tr> }
+        </tbody></table></div></section>
+    }
+    <section class="blok"><h2>Son kayıtlar</h2>
+        @if (liste.Count == 0) { <p class="soluk">Henüz kayıt yok. Satış girince kasaya, mal gelince borca kendiliğinden yazılır.</p> }
+        else
+        {
+            <div class="kaydir"><table><thead><tr><th>Zaman</th><th>İşlem</th><th class="gizle">Kim</th><th class="s">Kasa</th><th class="s">Borç</th><th></th></tr></thead><tbody>
+            @foreach (var k in liste)
+            {
+                <tr @key="k.Id"><td>@k.Zaman.ToString("dd.MM.yyyy HH:mm")</td><td>@Bicim.Ad(k.Tur)<small>@string.Join(", ", new[] { k.Tedarikci, k.Aciklama }.Where(x => x != ""))</small></td><td class="gizle">@k.Kim</td>
+                    <td class="s">@Bicim.TlFark(k.KasaTutar)</td><td class="s">@Bicim.TlFark(k.BorcTutar)</td>
+                    <td class="s islem">@if (k.Tur == KasaTuru.Satis) { }
+                        else if (silinecek == k.Id) { <button class="dugme tehlike kucuk" @onclick="() => Sil(k.Id)">Sil</button> <button class="dugme ikincil kucuk" @onclick="() => silinecek = 0">Vazgeç</button> }
+                        else { <button class="dugme sade kucuk" @onclick="() => silinecek = k.Id">Sil</button> }</td></tr>
+            }
+            </tbody></table></div>
+            <p class="soluk">Son @liste.Count kayıt. Satış kaydı Satışlar sayfasından silinir.</p>
+        }
+    </section>
+}
+@code {
+    private static readonly KasaTuru[] Turler = [KasaTuru.Gider, KasaTuru.TedarikciOdemesi, KasaTuru.Gelir, KasaTuru.AcilisBakiyesi, KasaTuru.AcilisBorcu, KasaTuru.BorcDuzeltme];
+    private KasaOzeti? ozet;
+    private List<KasaHareketi> liste = [];
+    private List<string> tedarikciler = [];
+    private KasaTuru tur = KasaTuru.Gider;
+    private decimal tutar;
+    private string tedarikci = "", aciklama = "";
+    private string? hata;
+    private int silinecek;
+    private bool TedarikciGerek => tur is KasaTuru.TedarikciOdemesi or KasaTuru.AcilisBorcu or KasaTuru.BorcDuzeltme;
+
+    protected override async Task Yenile()
+    {
+        var yeni = await Defter.OzetGetir(Kisi);
+        if (ozet is null && !yeni.AcilisVar) tur = KasaTuru.AcilisBakiyesi;
+        liste = await Defter.Getir(Kisi, 100);
+        tedarikciler = (await Stok.UrunleriGetir(Kisi)).Select(u => u.Tedarikci).Where(t => t != "").Distinct().Order().ToList();
+        ozet = yeni;
+    }
+    private void Odeme(string ad, decimal borc) { tur = KasaTuru.TedarikciOdemesi; tedarikci = ad; tutar = borc; hata = null; }
+    private async Task Ekle()
+    {
+        hata = await Defter.Ekle(Kisi, tur, tutar, TedarikciGerek ? tedarikci : "", aciklama);
+        if (hata is not null) return;
+        tutar = 0; aciklama = ""; tur = KasaTuru.Gider;
+        await Yenile();
+    }
+    private async Task Sil(int id) { await Defter.Sil(Kisi, id); silinecek = 0; await Yenile(); }
+}

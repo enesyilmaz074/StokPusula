@@ -1,0 +1,59 @@
+@page "/sayim"
+@attribute [Authorize(Policy = Yetki.Patron)]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+<PageTitle>Sayım | StokPusula</PageTitle>
+@if (Hazir)
+{
+    <h1>@(bekleyen.Count == 0 ? "Bugün sayılacak ürün yok" : $"{bekleyen.Count:N0} ürün sayım bekliyor")</h1>
+    <p class="soluk">A sınıfı ayda bir, B sınıfı 3 ayda bir, C sınıfı yılda bir sayılır. Raftaki adedi yaz, stok ona göre düzeltilir.</p>
+    @if (mesaj is not null) { <p class="@(hata ? "hata" : "tamam")" role="status">@mesaj</p> }
+    @if (bekleyen.Count > 0)
+    {
+        <div class="kaydir"><table>
+            <thead><tr><th>Ürün</th><th>Sınıf</th><th class="gizle">Son sayım</th><th class="s">Sistemde</th><th class="s">Rafta</th><th class="s">Fark</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var x in bekleyen.Take(EnFazla))
+            {
+                var id = x.Urun.Id; int? sayilan = girilen.TryGetValue(id, out var g) ? g : null;
+                <tr @key="id"><td><b>@x.Urun.Ad</b><small>@x.Urun.Kod</small></td><td><span class="sinif @x.Sinif">@x.Sinif</span></td>
+                    <td class="gizle">@(x.Urun.SonSayim?.ToString("dd.MM.yyyy") ?? "hiç sayılmadı")</td>
+                    <td class="s">@x.Urun.MevcutStok.ToString("N0")</td>
+                    <td class="s"><input class="dargiris" type="number" min="0" aria-label="@($"{x.Urun.Ad} raftaki adet")" value="@sayilan" @oninput="e => Gir(id, e)" /></td>
+                    <td class="s">@(sayilan is null ? "" : Bicim.Fark(sayilan.Value - x.Urun.MevcutStok))</td>
+                    <td class="s"><button class="dugme ikincil kucuk" disabled="@(sayilan is null || mesgul)" @onclick="() => Kaydet(x)">Kaydet</button></td></tr>
+            }
+            </tbody></table></div>
+        @if (bekleyen.Count > EnFazla) { <p class="soluk">Sırayla ilk @EnFazla ürün gösteriliyor. Saydıkça yenileri gelir.</p> }
+    }
+    @if (siradaki.Count > 0)
+    {
+        <section class="blok"><h2>Sıradaki sayımlar</h2><div class="kaydir"><table><thead><tr><th>Ürün</th><th>Sınıf</th><th class="s">Sayım tarihi</th></tr></thead>
+            <tbody>@foreach (var x in siradaki.Take(20)) { <tr @key="x.Urun.Id"><td>@x.Urun.Ad</td><td><span class="sinif @x.Sinif">@x.Sinif</span></td><td class="s">@x.Tarih?.ToString("dd.MM.yyyy")</td></tr> }</tbody></table></div></section>
+    }
+}
+@code {
+    private const int EnFazla = 50;
+    private List<SayimSatiri> bekleyen = [], siradaki = [];
+    private readonly Dictionary<int, int> girilen = [];
+    private string? mesaj;
+    private bool hata, mesgul;
+    protected override async Task Yenile()
+    {
+        var bugun = DateOnly.FromDateTime(DateTime.Today);
+        var hepsi = await Stok.SayimListesi(Kisi);
+        bekleyen = hepsi.Where(x => x.Tarih is null || x.Tarih <= bugun).ToList();
+        siradaki = hepsi.Except(bekleyen).OrderBy(x => x.Tarih).ToList();
+    }
+    private void Gir(int id, ChangeEventArgs e) { if (int.TryParse(e.Value?.ToString(), out var n) && n >= 0) girilen[id] = n; else girilen.Remove(id); }
+    private async Task Kaydet(SayimSatiri x)
+    {
+        if (mesgul || !girilen.TryGetValue(x.Urun.Id, out var n)) return;
+        mesgul = true;
+        var sonuc = await Stok.SayimKaydet(Kisi, x.Urun.Id, n);
+        hata = sonuc is not null;
+        mesaj = sonuc ?? $"{x.Urun.Ad} sayıldı, stok {n:N0} oldu.";
+        if (!hata) { girilen.Remove(x.Urun.Id); await Yenile(); }
+        mesgul = false;
+    }
+}

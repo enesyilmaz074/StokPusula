@@ -1,0 +1,36 @@
+@page "/Account/Login"
+@inject SignInManager<ApplicationUser> Giris
+@inject IdentityRedirectManager Yonlendir
+<PageTitle>Giriş yap | StokPusula</PageTitle>
+<div class="dar">
+    <h1>Giriş yap</h1>
+    <EditForm Model="Form" method="post" OnValidSubmit="GirisYap" FormName="giris" class="kutu">
+        <DataAnnotationsValidator />
+        @if (hata is not null) { <p class="hata" role="alert">@hata</p> }
+        <label>E-posta<InputText @bind-Value="Form.Eposta" type="email" autocomplete="username" /><ValidationMessage For="() => Form.Eposta" /></label>
+        <label>Şifre<InputText @bind-Value="Form.Sifre" type="password" autocomplete="current-password" /><ValidationMessage For="() => Form.Sifre" /></label>
+        <label class="onay"><InputCheckbox @bind-Value="Form.Hatirla" /> Beni hatırla</label>
+        <button class="dugme">Giriş yap</button>
+    </EditForm>
+    <p>Hesabın yok mu? <a href="Account/Register">Hesap aç</a></p>
+</div>
+@code {
+    private string? hata;
+    [SupplyParameterFromForm] private Model Form { get; set; } = default!;
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    protected override void OnInitialized() => Form ??= new();
+
+    private async Task GirisYap()
+    {
+        var s = await Giris.PasswordSignInAsync(Form.Eposta.Trim(), Form.Sifre, Form.Hatirla, lockoutOnFailure: true);
+        if (s.Succeeded && (await Giris.UserManager.FindByNameAsync(Form.Eposta.Trim()))?.PatronId is not null) Yonlendir.RedirectTo("satislar");
+        else if (s.Succeeded) Yonlendir.RedirectTo(string.IsNullOrEmpty(ReturnUrl) ? "panel" : ReturnUrl);
+        else hata = s.IsLockedOut ? "Çok fazla hatalı deneme yapıldı. 10 dakika sonra tekrar dene." : "E-posta veya şifre hatalı.";
+    }
+    private sealed class Model
+    {
+        [Required(ErrorMessage = "E-postanı yaz.")] public string Eposta { get; set; } = "";
+        [Required(ErrorMessage = "Şifreni yaz.")] public string Sifre { get; set; } = "";
+        public bool Hatirla { get; set; }
+    }
+}

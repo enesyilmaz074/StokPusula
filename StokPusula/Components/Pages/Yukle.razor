@@ -1,0 +1,62 @@
+@page "/yukle"
+@attribute [Authorize(Policy = Yetki.Patron)]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+@inject ExcelServisi Excel
+<PageTitle>Excel yükle | StokPusula</PageTitle>
+<h1>Şablonla yükle</h1>
+<p class="soluk">Kendi programından aldığın dosyayı olduğu gibi yüklemek için <a href="dosya">Dosyamı tanı</a> sayfasını kullan.</p>
+<ol class="adimlar">
+    <li><b>Şablonu indir.</b> <a href="indir/sablon" download>StokPusula_Sablon.xlsx</a></li>
+    <li><b>Doldur.</b> "Urunler" sayfasına ürünlerini, "Satislar" sayfasına geçmiş satışlarını yaz. En az 3, mümkünse 12 aylık satış gir. BirimFiyat boşsa ürünün satış fiyatı kullanılır. AlisFiyati, Tedarikci, KoliAdedi ve MinSiparis sütunları isteğe bağlıdır.</li>
+    <li><b>Yükle.</b> Aynı kodlu ürün varsa bilgileri güncellenir.</li>
+</ol>
+
+<section class="kutu">
+    <label>Excel dosyası (.xlsx, en fazla 5 MB)<InputFile OnChange="Sec" accept=".xlsx" /></label>
+    @if (kayitli > 0)
+    {
+        <fieldset>
+            <legend>Hesabında @kayitli.ToString("N0") satış kaydı var. Ne yapılsın?</legend>
+            <label class="onay"><input type="radio" name="k" checked="@(!sil)" @onchange="() => sil = false" /> Yeni satışları üzerine ekle</label>
+            <label class="onay"><input type="radio" name="k" checked="@sil" @onchange="() => sil = true" /> Eski satışları sil, dosyadakileri kullan</label>
+            <p class="soluk">Aynı dosyayı ikinci kez yüklüyorsan ikincisini seç, yoksa satışlar iki kez sayılır.</p>
+        </fieldset>
+    }
+    <p class="dugmeler"><button class="dugme" disabled="@(dosya is null || mesgul)" @onclick="Gonder">@(mesgul ? "Yükleniyor…" : "Yükle")</button></p>
+    @if (sonuc is { Hatalar.Count: > 0 })
+    {
+        <div class="hata" role="alert"><b>Hiçbir şey kaydedilmedi.</b> Şunları düzeltip yeniden yükle:
+            <ul>@foreach (var h in sonuc.Hatalar.Take(20)) { <li>@h</li> }</ul>
+            @if (sonuc.Hatalar.Count > 20) { <p>ve @(sonuc.Hatalar.Count - 20) hata daha.</p> }
+        </div>
+    }
+    else if (sonuc is not null) { <p class="tamam" role="status">@sonuc.Urun ürün ve @sonuc.Satis.ToString("N0") satış yüklendi. <a href="panel">Sonucu gör</a></p> }
+</section>
+
+@code {
+    private IBrowserFile? dosya;
+    private bool sil, mesgul;
+    private int kayitli;
+    private AktarimSonucu? sonuc;
+
+    protected override async Task Yenile() => kayitli = (await Stok.SatislariGetir(Kisi, 1)).Toplam;
+    private void Sec(InputFileChangeEventArgs e) { dosya = e.File; sonuc = null; }
+
+    private async Task Gonder()
+    {
+        if (mesgul || dosya is null) return;
+        if (dosya.Size > ExcelServisi.EnBuyukDosya) { sonuc = new(0, 0, ["Dosya 5 MB'tan büyük."]); return; }
+        mesgul = true;
+        try
+        {
+            using var ms = new MemoryStream();
+            await using (var akis = dosya.OpenReadStream(ExcelServisi.EnBuyukDosya)) await akis.CopyToAsync(ms);
+            ms.Position = 0;
+            sonuc = await Excel.Yukle(Kisi, ms, sil);
+            await Yenile();
+        }
+        catch (Exception e) when (e is IOException or JSException) { sonuc = new(0, 0, ["Dosya okunamadı. Yeniden seçip tekrar dene."]); }
+        finally { mesgul = false; }
+    }
+}

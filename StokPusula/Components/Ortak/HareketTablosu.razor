@@ -1,0 +1,13 @@
+<div class="kaydir"><table>
+    <thead><tr><th>Zaman</th>@if (UrunGoster) { <th>Ürün</th> }<th>Neden</th><th class="gizle">Kim</th><th class="s">Önceki</th><th class="s">Değişim</th><th class="s">Yeni</th></tr></thead>
+    <tbody>
+    @foreach (var h in Hareketler)
+    {
+        <tr @key="h.Id"><td>@h.Zaman.ToString("dd.MM.yyyy HH:mm")</td>@if (UrunGoster) { <td>@h.Urun!.Ad<small>@h.Urun.Kod</small></td> }<td>@Bicim.Ad(h.Tur)</td><td class="gizle">@h.Kim</td>
+            <td class="s">@h.Onceki.ToString("N0")</td><td class="s"><b>@Bicim.Fark(h.Degisim)</b></td><td class="s">@h.Yeni.ToString("N0")</td></tr>
+    }
+    </tbody></table></div>
+@code {
+    [Parameter, EditorRequired] public IEnumerable<StokHareketi> Hareketler { get; set; } = [];
+    [Parameter] public bool UrunGoster { get; set; } = true;
+}

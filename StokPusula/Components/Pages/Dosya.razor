@@ -1,0 +1,110 @@
+@page "/dosya"
+@attribute [Authorize(Policy = Yetki.Patron)]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+@inject DosyaServisi Servis
+<PageTitle>Dosyamı tanı | StokPusula</PageTitle>
+<h1>Dosyamı tanı</h1>
+<p class="soluk">Kendi programından aldığın Excel (.xlsx) veya CSV dosyasını olduğu gibi yükle. Sütunları bir kez eşleştirirsin, aynı düzendeki dosyayı sonraki yüklemende program tanır.</p>
+<section class="kutu">
+    <fieldset class="sade"><legend>Dosyada ne var?</legend>
+        <label class="onay"><input type="radio" name="tur" checked="@satis" @onchange="() => TurSec(true)" /> Satışlar (her satır bir satış)</label>
+        <label class="onay"><input type="radio" name="tur" checked="@(!satis)" @onchange="() => TurSec(false)" /> Ürün, stok veya fiyat listesi</label></fieldset>
+    <label>Dosya (en fazla 10 MB)<InputFile OnChange="Sec" accept=".xlsx,.csv,.txt,.xls" /></label>
+    @if (mesgul) { <p class="bekle">Okunuyor…</p> }
+    @if (hata is not null) { <p class="hata" role="alert">@hata</p> }
+    @if (tamam is not null) { <p class="tamam" role="status">@tamam <a href="panel">Sonucu gör</a></p> }
+</section>
+@if (tablo is not null)
+{
+    <section class="kutu">
+        <h2>Sütunları eşleştir</h2>
+        @if (tablolar.Count > 1) { <label class="ara">Sayfa<select value="@tablolar.IndexOf(tablo)" @onchange="SayfaSec">@for (var i = 0; i < tablolar.Count; i++) { <option value="@i">@tablolar[i].Ad</option> }</select></label> }
+        <p class="@(hatirlandi ? "tamam" : "soluk")">@(hatirlandi ? "Bu dosya düzenini hatırladım, eşleştirme hazır." : "Tahmin ettiklerimi seçtim. Kontrol et, yanlış olanı düzelt.")</p>
+        <div class="alanlar">
+            @foreach (var a in DosyaServisi.Alanlar(satis))
+            {
+                <label>@a.Etiket@(a.Zorunlu ? " *" : "")
+                    <select value="@es.GetValueOrDefault(a.Ad, -1)" @onchange="e => Eslestir(a.Ad, e)"><option value="-1">Dosyada yok</option>
+                        @for (var i = 0; i < tablo.Basliklar.Length; i++) { <option value="@i">@(tablo.Basliklar[i] == "" ? $"{i + 1}. sütun" : tablo.Basliklar[i])</option> }</select></label>
+            }
+        </div>
+        <h2>Dosyanın ilk satırları</h2>
+        <div class="kaydir"><table><thead><tr>@foreach (var b in tablo.Basliklar.Select((ad, i) => (ad, i))) { <th class="@(es.ContainsValue(b.i) ? "secilisutun" : "")">@b.ad</th> }</tr></thead>
+            <tbody>@foreach (var r in tablo.Satirlar.Take(5)) { <tr>@for (var i = 0; i < r.Length; i++) { <td class="@(es.ContainsValue(i) ? "secilisutun" : "")">@(r[i] is DateTime d ? d.ToString("dd.MM.yyyy") : r[i]?.ToString())</td> }</tr> }</tbody></table></div>
+        <p class="dugmeler"><button class="dugme" disabled="@mesgul" @onclick="Kontrol">Kontrol et</button></p>
+    </section>
+}
+@if (h is not null)
+{
+    <section class="kutu">
+        <h2>@h.Hazir.ToString("N0") satır yüklenmeye hazır@(h.AtlananSayisi > 0 ? $", {h.AtlananSayisi:N0} satır atlanacak" : "")</h2>
+        @if (h.Bas is not null) { <p>Satışlar @h.Bas?.ToString("dd.MM.yyyy") ile @h.Son?.ToString("dd.MM.yyyy") arasında.</p> }
+        @if (h.YeniUrun > 0) { <p>Kayıtlı olmayan <b>@h.YeniUrun ürün</b> oluşturulacak. @(satis ? "Stokları 0, tedarik süreleri 14 gün başlar. Doğru öneri için sonra stok dosyanı da yükle." : "")</p> }
+        @if (h.AtlananSayisi > 0) { <details><summary>Atlanacak satırları göster</summary><ul>@foreach (var a in h.Atlanan) { <li>@a</li> }</ul>@if (h.AtlananSayisi > h.Atlanan.Count) { <p>ve @(h.AtlananSayisi - h.Atlanan.Count) satır daha.</p> }</details> }
+        @if (h.Cakisan > 0)
+        {
+            <fieldset><legend>Bu tarihler arasında zaten @h.Cakisan.ToString("N0") satış kaydın var</legend>
+                <label class="onay"><input type="radio" name="c" checked="@degistir" @onchange="() => degistir = true" /> O kayıtları sil, dosyadakileri kullan (aynı satış iki kez sayılmaz)</label>
+                <label class="onay"><input type="radio" name="c" checked="@(!degistir)" @onchange="() => degistir = false" /> İkisini de tut (dosyada farklı satışlar varsa)</label></fieldset>
+        }
+        @if (satis) { <p class="soluk">Dosyadan gelen satışlar geçmiş kaydıdır. Eldeki stoğu ve kasayı değiştirmez.</p> }
+        <p class="dugmeler"><button class="dugme" disabled="@(mesgul || h.Hazir == 0)" @onclick="Kaydet">Yükle</button><button class="dugme ikincil" @onclick="() => h = null">Vazgeç</button></p>
+    </section>
+}
+@code {
+    private bool satis = true, mesgul, hatirlandi, degistir = true;
+    private List<Tablo> tablolar = [];
+    private Tablo? tablo;
+    private Dictionary<string, int> es = [];
+    private Hazirlik? h;
+    private string? hata, tamam;
+    protected override Task Yenile() => Task.CompletedTask;
+
+    private async Task Sec(InputFileChangeEventArgs e)
+    {
+        (hata, tamam, h, tablo) = (null, null, null, null);
+        if (e.File.Size > DosyaServisi.EnBuyuk) { hata = "Dosya 10 MB'tan büyük."; return; }
+        mesgul = true;
+        StateHasChanged();
+        try
+        {
+            using var ms = new MemoryStream();
+            await using (var akis = e.File.OpenReadStream(DosyaServisi.EnBuyuk)) await akis.CopyToAsync(ms);
+            var veri = ms.ToArray();
+            tablolar = await Task.Run(() => DosyaServisi.Oku(e.File.Name, veri));
+            tablo = tablolar[0];
+            await Hazirlan();
+        }
+        catch (InvalidDataException x) { hata = x.Message; }
+        catch (Exception x) when (x is IOException or JSException) { hata = "Dosya okunamadı. Yeniden seçip tekrar dene."; }
+        finally { mesgul = false; }
+    }
+    private async Task Hazirlan()
+    {
+        h = null;
+        if (tablo is null) return;
+        var eski = await Servis.Hatirla(Kisi, tablo, satis);
+        hatirlandi = eski is not null;
+        es = eski ?? DosyaServisi.Tahmin(tablo, satis);
+    }
+    private async Task TurSec(bool s) { satis = s; await Hazirlan(); }
+    private async Task SayfaSec(ChangeEventArgs e) { tablo = tablolar[int.Parse(e.Value!.ToString()!)]; await Hazirlan(); }
+    private void Eslestir(string alan, ChangeEventArgs e) { h = null; var i = int.Parse(e.Value!.ToString()!); if (i < 0) es.Remove(alan); else es[alan] = i; }
+    private async Task Kontrol()
+    {
+        mesgul = true;
+        (h, hata) = await Servis.Hazirla(Kisi, tablo!, satis, es);
+        degistir = true;
+        mesgul = false;
+    }
+    private async Task Kaydet()
+    {
+        if (mesgul || h is null) return;
+        mesgul = true;
+        await Servis.Kaydet(Kisi, tablo!, satis, es, h, degistir && h.Cakisan > 0);
+        tamam = $"{h.Hazir:N0} satır yüklendi.";
+        (h, tablo) = (null, null);
+        mesgul = false;
+    }
+}

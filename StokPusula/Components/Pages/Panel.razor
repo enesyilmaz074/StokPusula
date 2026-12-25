@@ -1,0 +1,174 @@
+@page "/panel"
+@attribute [Authorize(Policy = Yetki.Patron)]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits KullaniciSayfasi
+@inject ExcelServisi Excel
+@inject IJSRuntime Js
+@inject KasaServisi Kasa
+<PageTitle>Panel | StokPusula</PageTitle>
+
+@if (!Hazir || analiz is null)
+{
+    <p class="bekle">Hesaplanıyor…</p>
+}
+else if (analiz.Urunler.Count == 0)
+{
+    <section class="bos">
+        <h1>Henüz ürün yok</h1>
+        <p>Kendi verini Excel ile yükleyebilir ya da programı kurgusal bir hırdavatçının verisiyle deneyebilirsin.</p>
+        <p class="dugmeler">
+            <a class="dugme" href="yukle">Excel yükle</a>
+            <button class="dugme ikincil" @onclick="Ornek" disabled="@mesgul">Örnek veriyle dene</button>
+        </p>
+        @if (mesaj is not null) { <p class="hata" role="alert">@mesaj</p> }
+    </section>
+}
+else if (!analiz.Yeterli)
+{
+    <section class="bos">
+        <h1>Hesap için en az @StokServisi.EnAzAy tam aylık satış gerekiyor</h1>
+        <p>Şu an @analiz.AySayisi tam ayın var. İçinde bulunduğumuz ay bitmediği için sayılmaz.</p>
+        <p class="dugmeler"><a class="dugme" href="yukle">Geçmiş satışları yükle</a><a class="dugme ikincil" href="satislar">Elle gir</a></p>
+    </section>
+}
+else
+{
+    <dl class="kartlar bes">
+        <div><dt><a href="kasa">Kasa bakiyesi</a></dt><dd class="@(kasa!.Kasa < 0 ? "eksi" : "")">@Bicim.Tl(kasa.Kasa)</dd>@if (kasa.ToplamBorc != 0) { <small>Borç @Bicim.Tl(kasa.ToplamBorc)</small> }</div>
+        <div><dt>Toplam envanter değeri</dt><dd>@Bicim.Tl(analiz.EnvanterDegeri)</dd></div>
+        <div><dt>Bugünkü siparişlerin tutarı</dt><dd>@Bicim.Tl(analiz.SiparisTutari)</dd></div>
+        <div><dt>Stoğu biten ürün</dt><dd>@analiz.StokuBiten.ToString("N0")</dd></div>
+        <div><dt><a href="nakit">Ölü stok tutarı</a></dt><dd>@Bicim.Tl(analiz.OluStokTutari)</dd></div>
+    </dl>
+    @if (analiz.AlisFiyatiEksik > 0) { <p class="soluk">@analiz.AlisFiyatiEksik ürünün alış fiyatı yok, tutarları satış fiyatıyla hesaplandı. <a href="urunler">Alış fiyatı ekle</a></p> }
+
+    <div class="baslik">
+        <div>
+            <h1>@(Siparisler.Count == 0 ? "Bugün sipariş gerekmiyor" : $"Bugün {Siparisler.Count} üründen sipariş ver")</h1>
+            <p class="soluk">@analiz.Hesaplanan.Count() ürün, @analiz.Baslangic?.ToString("MMMM yyyy") ile @analiz.Bitis?.ToString("MMMM yyyy") arasındaki @analiz.AySayisi aylık satışa göre incelendi. Son satış kaydı: @analiz.SonSatis?.ToString("d MMMM yyyy").</p>
+        </div>
+        @if (Siparisler.Count > 0) { <span class="dugmeler ust0"><a class="dugme ikincil" href="butce">Bütçeme göre planla</a><a class="dugme" href="indir/siparis" download>Listeyi Excel indir</a></span> }
+    </div>
+    @if (mesaj is not null) { <p class="tamam" role="status">@mesaj</p> }
+    @if (analiz.SonSatis < DateOnly.FromDateTime(DateTime.Today).AddDays(-14)) { <p class="uyari">Satış kayıtların güncel değil. Son satışlarını girersen öneriler daha doğru olur.</p> }
+
+    @foreach (var grup in Siparisler.GroupBy(x => x.Urun.Tedarikci).OrderBy(g => g.Key == "").ThenBy(g => g.Key))
+    {
+        <section class="tedarikci" @key="grup.Key">
+            <div class="grupbas">
+                <h2>@(grup.Key == "" ? "Tedarikçisi yazılmamış ürünler" : grup.Key) <small>@Bicim.Tl(grup.Sum(x => x.SiparisTutari))</small></h2>
+                <button class="dugme ikincil kucuk" @onclick="() => Kopyala(grup)">WhatsApp metnini kopyala</button>
+            </div>
+            <div class="kaydir">
+                <table>
+                    <thead><tr><th>Ürün</th><th class="s">Kalan stok</th><th class="gizle">Sınıf</th><th class="s gizle">Yolda</th><th class="s gizle">Sipariş noktası</th><th class="s">Sipariş ver</th><th class="s gizle">Tutar</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var x in grup)
+                    {
+                        <tr @key="x.Urun.Id" class="@(x.Acil ? "acil" : "")">
+                            <td><button class="ad" @onclick="() => secilen = x">@x.Urun.Ad</button><small>@x.Urun.Kod</small> <TrendRozeti Deger="x.Trend" Durum="x" /></td>
+                            <td class="s"><b>@Bicim.Gun(x.YetmeGunu)</b><small>@x.Urun.MevcutStok.ToString("N0") adet, mal @x.Urun.TedarikGun günde gelir</small></td>
+                            <td class="gizle"><span class="sinif @x.Sonuc!.Abc">@x.Sonuc.Sinif</span></td>
+                            <td class="s gizle">@x.Urun.YoldakiStok.ToString("N0")</td>
+                            <td class="s gizle">@x.Sonuc.SiparisNoktasi.ToString("N0")</td>
+                            <td class="s"><span class="oneri">@x.Siparis.ToString("N0")</span>@if (x.Urun.KoliAdedi > 1) { <small>@((x.Siparis / x.Urun.KoliAdedi).ToString("N0")) koli</small> }</td>
+                            <td class="s gizle">@Bicim.Tl(x.SiparisTutari)</td>
+                            <td class="s"><button class="dugme ikincil kucuk" disabled="@mesgul" @onclick="() => Verildi(x)">Sipariş verdim</button></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+    @if (Siparisler.Any(x => x.Acil)) { <p class="soluk">Kırmızı satırlarda eldeki stok, mal gelene kadar yetmiyor.</p> }
+
+    <div class="iki">
+        <section>
+            <h2>Ürün sınıfları</h2>
+            <table class="matris">
+                <thead><tr><th></th><th class="s">X <small>düzenli</small></th><th class="s">Y <small>dalgalı</small></th><th class="s">Z <small>düzensiz</small></th></tr></thead>
+                <tbody>
+                @foreach (var (harf, acik) in new[] { ('A', "cironun ilk %80'i"), ('B', "sonraki %15"), ('C', "kalan") })
+                {
+                    <tr><th>@harf <small>@acik</small></th>
+                    @foreach (var h in "XYZ")
+                    {
+                        var n = analiz.Hesaplanan.Count(u => u.Sonuc!.Abc == harf && u.Sonuc.Xyz == h);
+                        var secili = suzgec == $"{harf}{h}";
+                        <td class="s"><button class="hucre @(secili ? "secili" : "")" disabled="@(n == 0)" aria-pressed="@(secili ? "true" : "false")"
+                                @onclick='() => suzgec = secili ? null : $"{harf}{h}"'>@n</button></td>
+                    }
+                    </tr>
+                }
+                </tbody>
+            </table>
+            <p class="soluk">Bir sayıya tıklarsan yandaki liste o sınıfa göre süzülür. AZ sınıfına en çok dikkat et: çok kazandırır ama satışı öngörülemez.</p>
+        </section>
+        <section>
+            <h2>@(suzgec is null ? "Tüm ürünler" : $"{suzgec} sınıfı")</h2>
+            <div class="kaydir uzun">
+                <table>
+                    <thead><tr><th>Ürün</th><th>Sınıf</th><th class="s">Kalan stok</th><th class="s">Aylık ort.</th><th class="s">Emniyet stoğu</th><th class="s">Sipariş noktası</th></tr></thead>
+                    <tbody>
+                    @foreach (var x in Suzulen.Take(EnFazla))
+                    {
+                        <tr @key="x.Urun.Id" class="@(x.Acil ? "acil" : "")"><td><button class="ad" @onclick="() => secilen = x">@x.Urun.Ad</button> <TrendRozeti Deger="x.Trend" Durum="x" /></td>
+                            <td>@if (x.Sonuc is { } r) { <span class="sinif @r.Abc">@r.Sinif</span> } else { <span class="soluk">-</span> }</td>
+                            <td class="s">@Bicim.Gun(x.YetmeGunu)</td><td class="s">@(x.Sonuc?.AylikOrtalama.ToString("N1") ?? "-")</td><td class="s">@(x.Sonuc?.EmniyetStogu.ToString("N0") ?? "-")</td><td class="s">@(x.Sonuc?.SiparisNoktasi.ToString("N0") ?? "-")</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+            <p class="soluk">Ürün adına tıklayınca satış grafiği açılır.@(Suzulen.Count() > EnFazla ? $" İlk {EnFazla} ürün gösteriliyor." : "")</p>
+        </section>
+    </div>
+}
+@if (secilen is not null)
+{
+    <UrunDetay @key="secilen.Urun.Id" Durum="secilen" Baslangic="analiz!.Baslangic!.Value" Kisi="@Kisi" Kapandi="() => secilen = null" />
+}
+
+@code {
+    private const int EnFazla = 200;
+    private AnalizSonucu? analiz;
+    private UrunDurumu? secilen;
+    private KasaOzeti? kasa;
+    private string? suzgec, mesaj;
+    private bool mesgul;
+    private List<UrunDurumu> Siparisler = [];
+    private IEnumerable<UrunDurumu> Suzulen => analiz!.Urunler.Where(u => suzgec is null || u.Sonuc?.Sinif == suzgec);
+
+    protected override async Task Yenile()
+    {
+        kasa = await Kasa.OzetGetir(Kisi);
+        analiz = await Stok.AnalizEt(Kisi);
+        // Önce en kısa süre yetecek olan
+        Siparisler = analiz.Siparisler.OrderBy(x => x.YetmeGunu).ToList();
+    }
+
+    private async Task Verildi(UrunDurumu x)
+    {
+        if (mesgul) return;
+        mesgul = true;
+        await Stok.SiparisVerildi(Kisi, x.Urun.Kod, x.Siparis);
+        await Yenile();
+        mesaj = $"{x.Urun.Ad}: {x.Siparis:N0} adet yolda. Mal gelince Ürünler sayfasında \"Geldi\" de.";
+        mesgul = false;
+    }
+
+    private async Task Kopyala(IEnumerable<UrunDurumu> grup)
+    {
+        var oldu = await Js.InvokeAsync<bool>("stokPusula.kopyala", Bicim.SiparisMetni(grup.Select(x => (x.Urun, x.Siparis))));
+        mesaj = oldu ? "Sipariş metni kopyalandı. WhatsApp'ta tedarikçinin sohbetine yapıştır." : "Metin kopyalanamadı. Tarayıcının pano iznini kontrol et.";
+    }
+
+    private async Task Ornek()
+    {
+        if (mesgul) return;
+        mesgul = true;
+        mesaj = await Excel.OrnekVeriYukle(Kisi);
+        await Yenile();
+        mesgul = false;
+    }
+}

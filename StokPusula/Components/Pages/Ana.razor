@@ -1,0 +1,25 @@
+@page "/"
+@attribute [AllowAnonymous]
+@inject NavigationManager Nav
+<PageTitle>StokPusula</PageTitle>
+<section class="karsilama">
+    <h1>Hangi üründen ne zaman, ne kadar sipariş vereceğini bil.</h1>
+    <p>Satışlarını yükle. StokPusula her ürünün talebini inceler, emniyet stoğunu hesaplar ve bugün sipariş vermen gerekenleri listeler.</p>
+    <p class="dugmeler">
+        <a class="dugme" href="Account/Register">Hesap aç</a>
+        <a class="dugme ikincil" href="Account/Login">Giriş yap</a>
+    </p>
+    <ol class="adimlar">
+        <li><b>Ürünlerini ve satışlarını gir.</b> Tek tek ya da Excel dosyasıyla.</li>
+        <li><b>Stoğunu ve tedarik süreni yaz.</b> Mal kaç günde geliyorsa hesap ona göre yapılır.</li>
+        <li><b>Sipariş listeni al.</b> Miktarlarıyla birlikte, Excel olarak da indirebilirsin.</li>
+    </ol>
+</section>
+@code {
+    [CascadingParameter] private Task<AuthenticationState> Oturum { get; set; } = default!;
+    protected override async Task OnInitializedAsync()
+    {
+        var k = (await Oturum).User;
+        if (k.Identity?.IsAuthenticated == true) Nav.NavigateTo(k.KasiyerMi() ? "satislar" : "panel");
+    }
+}
